@@ -1,0 +1,142 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>老師管理頁｜青春期的心理變化</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,800&family=Noto+Sans+TC:wght@400;500;700;800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div id="banner" class="banner" hidden>示範模式：尚未連接 Firebase，資料只存在這台裝置</div>
+<div id="err" class="banner err" hidden></div>
+<div id="app" class="adm"></div>
+
+<script src="firebase-config.js"></script>
+<script src="core.js"></script>
+<script>
+(() => {
+  const { CLASSES, GROUP_IDS, CHANGES, isDemo, STATUS, h, toast, statusOf, fmtTime, sceneBase,
+          mkImg, openLightbox, watchClass, readClass, deleteGroups, teacherLogin } = Core;
+  const app = document.getElementById('app');
+  const CH = Object.fromEntries(CHANGES.map(c => [c.id, c]));
+  const A = { cls: CLASSES[0].id, all: {}, unsub: null };
+  let refs = {}, progBar, progText, tabs = {};
+
+  if (isDemo) document.getElementById('banner').hidden = false;
+
+  const clsName = id => (CLASSES.find(c => c.id === id) || {}).name || id;
+
+  async function ensureTeacher() {
+    try { return await teacherLogin(); }
+    catch (e) { alert('老師登入沒有成功：' + (e.code || e.message) + '\n（請確認 Firebase 已啟用 Google 登入，且網址已加入授權網域）'); return false; }
+  }
+  async function resetOne(gid) {
+    const n = Number(gid.slice(1));
+    if (!confirm('確定要清空「' + clsName(A.cls) + ' 第 ' + n + ' 組」的圖卡與回答嗎？\n清空後無法復原。')) return;
+    if (!(await ensureTeacher())) return;
+    try { await deleteGroups(A.cls, [gid]); toast('已清空第 ' + n + ' 組'); }
+    catch (e) { alert('清空失敗：' + (e.code || e.message)); }
+  }
+  async function resetAll() {
+    if (!confirm('確定要清空「' + clsName(A.cls) + '」全部 6 組的圖卡與回答嗎？\n清空後無法復原。（建議先匯出）')) return;
+    if (!(await ensureTeacher())) return;
+    try { await deleteGroups(A.cls, GROUP_IDS); toast('已清空 ' + clsName(A.cls)); }
+    catch (e) { alert('清空失敗：' + (e.code || e.message)); }
+  }
+
+  /* ---------- 匯出 CSV（用 Excel 開啟，中文不會亂碼） ---------- */
+  const cell = v => { v = String(v == null ? '' : v); return /[",\r\n]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v; };
+  async function exportCSV(allClasses) {
+    const rows = [['班級', '組別', '選擇的心理變化', '解決方案', '狀態', '最後更新時間']];
+    const list = allClasses ? CLASSES : CLASSES.filter(c => c.id === A.cls);
+    for (const c of list) {
+      const m = c.id === A.cls ? A.all : await readClass(c.id);
+      GROUP_IDS.forEach((gid, i) => {
+        const d = m[gid];
+        rows.push([c.name, '第' + (i + 1) + '組',
+          ((d && d.cards) || []).map(id => CH[id] ? CH[id].name : id).join('、'),
+          (d && d.text) || '', STATUS[statusOf(d)],
+          d && d.updatedAt ? new Date(d.updatedAt).toLocaleString('zh-TW', { hour12: false }) : '']);
+      });
+    }
+    const csv = '\ufeff' + rows.map(r => r.map(cell).join(',')).join('\r\n');
+    const a = h('a', { href: URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' })),
+      download: '青春期心理變化_' + (allClasses ? '全部班級' : clsName(A.cls)) + '.csv' });
+    document.body.append(a); a.click(); a.remove();
+  }
+
+  /* ---------- 畫面 ---------- */
+  function build() {
+    tabs = {}; refs = {};
+    const tabEls = CLASSES.map(c => {
+      const b = h('button', { onclick: () => pick(c.id) }, c.name); tabs[c.id] = b; return b;
+    });
+    progBar = h('div', { class: 'prog' }, GROUP_IDS.map(() => h('i')));
+    progText = h('div', { class: 'prog-t' });
+    const grid = h('div', { class: 'agrid' }, GROUP_IDS.map((gid, i) => {
+      const n = i + 1;
+      const pill = h('span', { class: 'pill idle' }, STATUS.idle);
+      const tm = h('span', { class: 'tm' });
+      const tags = h('div', { class: 'tags' });
+      const said = h('div', { class: 'said none' }, '還沒有寫');
+      refs[gid] = { pill, tm, tags, said };
+      return h('article', { class: 'wcard', style: '--c:var(--c' + n + ')' },
+        h('header', {}, h('span', { class: 'gbadge' }, String(n)), h('b', {}, '第 ' + n + ' 組'), tm, pill),
+        h('button', { class: 'thumb', onclick: () => openLightbox(sceneBase(n), '第 ' + n + ' 組的情境') }, mkImg(sceneBase(n), 'scene', '情境 ' + n)),
+        h('div', { class: 'lab' }, '選擇的心理變化'), tags,
+        h('div', { class: 'lab' }, '解決方案'), said,
+        h('div', { class: 'row-act' }, h('button', { class: 'btn ghost small', onclick: () => resetOne(gid) }, '清空這組')));
+    }));
+    app.replaceChildren(
+      h('div', { class: 'adm-top' },
+        h('h1', {}, '老師管理頁'),
+        h('nav', { class: 'seg' }, tabEls),
+        h('span', { class: 'sp' }),
+        h('button', { class: 'btn ghost', onclick: () => exportCSV(false) }, '匯出本班 CSV'),
+        h('button', { class: 'btn ghost', onclick: () => exportCSV(true) }, '匯出兩班 CSV'),
+        h('button', { class: 'btn danger', onclick: resetAll }, '清空本班')),
+      progBar, progText, grid);
+  }
+
+  function pick(id) {
+    A.cls = id; A.all = {};
+    Object.keys(tabs).forEach(k => tabs[k].classList.toggle('on', k === id));
+    Object.values(refs).forEach(r => { r.tags.dataset.k = '\u0000'; });
+    if (A.unsub) A.unsub();
+    A.unsub = watchClass(id, onSnap, onErr);
+    render();
+  }
+  function onSnap(m) { A.all = m; document.getElementById('err').hidden = true; render(); }
+  function onErr(e) {
+    const b = document.getElementById('err');
+    b.textContent = '連線有問題（' + (e.code || e.message) + '）。請檢查 firebase-config.js 與 Firestore 規則。'; b.hidden = false;
+  }
+  function render() {
+    let done = 0, doing = 0;
+    GROUP_IDS.forEach((gid, i) => {
+      const d = A.all[gid], st = statusOf(d), r = refs[gid];
+      if (st === 'done') done++; else if (st === 'doing') doing++;
+      progBar.children[i].className = st;
+      r.pill.className = 'pill ' + st; r.pill.textContent = STATUS[st];
+      r.tm.textContent = d && d.updatedAt ? '更新 ' + fmtTime(d.updatedAt) : '';
+      const cards = ((d && d.cards) || []).filter(id => CH[id]);
+      const key = cards.join(',');
+      if (r.tags.dataset.k !== key) {
+        r.tags.dataset.k = key;
+        r.tags.replaceChildren(...(cards.length ? cards.map(id => h('span', { class: 'tag', style: '--c:' + CH[id].color }, CH[id].name))
+          : [h('span', { class: 'none' }, '還沒有選')]));
+      }
+      const t = d && d.text && d.text.trim() ? d.text : '還沒有寫';
+      r.said.textContent = t; r.said.classList.toggle('none', t === '還沒有寫');
+    });
+    progText.textContent = clsName(A.cls) + '：已完成 ' + done + ' 組，進行中 ' + doing + ' 組，尚未開始 ' + (6 - done - doing) + ' 組';
+  }
+
+  build(); pick(A.cls);
+})();
+</script>
+</body>
+</html>

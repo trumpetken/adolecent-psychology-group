@@ -1,0 +1,39 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // 老師：只有這個 Google 帳號可以「刪除」（重置／清空）資料。
+    // ★ 請把下面的 Email 換成您自己的 Google 帳號（務必保留單引號）
+    function isTeacher() {
+      return request.auth != null
+        && request.auth.token.email_verified == true
+        && request.auth.token.email == 'aa321522@gmail.com';
+    }
+
+    // 資料位置：classes/{班級}/groups/{組別}
+    match /classes/{cls}/groups/{gid} {
+
+      // 所有人都能「看」（每組可看到其他組）
+      allow read: if true;
+
+      // 所有人都能「寫」，但只能寫成固定格式，且不能亂塞資料
+      allow create, update: if cls in ['c1', 'c2']
+        && gid in ['g1', 'g2', 'g3', 'g4', 'g5', 'g6']
+        && request.resource.data.keys().hasOnly(['cards', 'text', 'updatedAt'])
+        && request.resource.data.keys().hasAll(['cards', 'text', 'updatedAt'])
+        && request.resource.data.cards is list
+        && request.resource.data.cards.size() <= 6
+        && request.resource.data.cards.hasOnly(['anxiety', 'independence', 'mood', 'idol', 'friends', 'audience'])
+        && request.resource.data.text is string
+        && request.resource.data.text.size() <= 1000   // 網頁端限制 300 字，這裡放寬以免計算方式差異
+        && request.resource.data.updatedAt == request.time;
+
+      allow delete: if isTeacher();
+    }
+
+    // 其他位置一律禁止
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

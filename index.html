@@ -1,0 +1,359 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>青春期的心理變化</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,800&family=Noto+Sans+TC:wght@400;500;700;800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div id="banner" class="banner" hidden>示範模式：尚未連接 Firebase，資料只存在這台裝置（不會同步到其他平板）</div>
+<div id="err" class="banner err" hidden></div>
+<div id="app"></div>
+
+<script src="firebase-config.js"></script>
+<script src="core.js"></script>
+<script>
+(() => {
+  const { CLASSES, GROUP_IDS, CHANGES, MAX_TEXT, isDemo, STATUS, h, toast, statusOf,
+          sceneBase, mkImg, openLightbox, watchClass, saveGroup } = Core;
+
+  const app = document.getElementById('app');
+  const CH = Object.fromEntries(CHANGES.map((c, i) => [c.id, Object.assign({ n: i + 1 }, c)]));
+  const clsName = id => (CLASSES.find(c => c.id === id) || {}).name || id;
+  const SEL = 'puberty-last-selection';
+
+  const S = { cls: null, gid: null, cards: [], text: '', dirty: false, ready: false, got: false, all: {}, view: 'mine', unsub: null };
+  let ui = {}, tiles = {}, wallRefs = {}, screen = 'class';
+
+  if (isDemo) document.getElementById('banner').hidden = false;
+
+  /* ---------------- 第 1 步：選班級 ---------------- */
+  function screenClass() {
+    screen = 'class';
+    app.replaceChildren(h('div', { class: 'screen' },
+      h('p', { class: 'eyebrow' }, '健康教育'),
+      h('h1', { class: 'title' }, '青春期的心理變化'),
+      h('p', { class: 'lead' }, '先選擇你的班級'),
+      h('div', { class: 'classes' }, CLASSES.map(c =>
+        h('button', { class: 'bigbtn', onclick: () => pickClass(c.id) }, h('span', {}, c.name), h('i', {}, '→'))))
+    ));
+  }
+
+  function pickClass(id) {
+    S.cls = id; S.got = false; S.all = {};
+    if (S.unsub) S.unsub();
+    S.unsub = watchClass(id, onSnap, onErr);
+    screenGroups();
+  }
+
+  /* ---------------- 第 2 步：選組別 ---------------- */
+  function screenGroups() {
+    screen = 'groups'; tiles = {};
+    const grid = h('div', { class: 'gtiles' }, GROUP_IDS.map((gid, i) => {
+      const n = i + 1;
+      const pill = h('span', { class: 'pill idle' }, STATUS.idle);
+      tiles[gid] = pill;
+      return h('button', { class: 'gt', style: '--c:var(--c' + n + ')', onclick: () => enter(gid) },
+        h('span', { class: 'num' }, String(n)), h('span', { class: 'gl' }, '第 ' + n + ' 組'), pill);
+    }));
+    app.replaceChildren(h('div', { class: 'screen' },
+      h('button', { class: 'btn ghost back', onclick: () => { localStorage.removeItem(SEL); screenClass(); } }, '← 換班級'),
+      h('p', { class: 'eyebrow' }, clsName(S.cls)),
+      h('h1', { class: 'title sm' }, '選擇你的組別'),
+      h('p', { class: 'lead' }, '請依照老師的指示，進入自己的組別。'),
+      grid));
+    updateTiles();
+  }
+  function updateTiles() {
+    GROUP_IDS.forEach(gid => {
+      const st = statusOf(S.all[gid]);
+      tiles[gid].className = 'pill ' + st;
+      tiles[gid].textContent = STATUS[st];
+    });
+  }
+
+  /* ---------------- 第 3 步：各組的工作區 ---------------- */
+  function enter(gid) {
+    S.gid = gid; S.cards = []; S.text = ''; S.ready = false; S.dirty = false; S.view = 'mine';
+    localStorage.setItem(SEL, JSON.stringify({ cls: S.cls, gid: gid, t: Date.now() }));
+    buildWS();
+    if (S.got) applyMine();
+  }
+
+  function buildWS() {
+    screen = 'ws';
+    const n = Number(S.gid.slice(1));
+    const colorVar = '--c:var(--c' + n + ')';
+
+    ui = {};
+    ui.save = h('span', { class: 'save' }, '連線中…');
+    ui.drop = h('div', { class: 'drop' });
+    ui.note = h('p', { class: 'note' });
+    ui.txt = h('textarea', { maxlength: String(MAX_TEXT), disabled: true, placeholder: '寫下你們組的解決方法：遇到這種情況，可以怎麼做、怎麼說、找誰幫忙？' });
+    ui.cnt = h('span', {}, '0');
+    ui.cntBox = h('div', { class: 'count' }, ui.cnt, ' / ' + MAX_TEXT + ' 字');
+    ui.rail = h('div', { class: 'rail' });
+    ui.mine = h('section', { class: 'mine' });
+    ui.wall = h('section', { class: 'wall', hidden: true });
+    ui.segMine = h('button', { class: 'on', onclick: () => setView('mine') }, '我們組');
+    ui.segWall = h('button', { onclick: () => setView('wall') }, '看其他組');
+
+    const sceneBtn = h('button', { class: 'sceneimg', onclick: () => openLightbox(sceneBase(n), '第 ' + n + ' 組的情境') },
+      mkImg(sceneBase(n), 'scene', '第 ' + n + ' 組的情境漫畫'), h('span', { class: 'zoomtag' }, '點一下放大'));
+
+    ui.mine.append(
+      h('div', { class: 'scene' }, h('div', { class: 'scenecap' }, '情境 ' + n, h('em', {}, '（看漫畫，想一想）')), sceneBtn),
+      h('div', { class: 'work' },
+        h('div', { class: 'blk' }, h('h2', {}, h('i', {}, '1'), '這個情境出現了哪些青春期心理變化？'), ui.drop, ui.note),
+        h('div', { class: 'blk' }, h('h2', {}, h('i', {}, '2'), '我們的解決方案'), ui.txt, ui.cntBox)),
+      h('div', { class: 'tray' },
+        h('p', { class: 'tray-h' }, '圖卡區：左右滑動可以瀏覽。長按圖卡約 0.3 秒，再拖曳到上方的框內。'),
+        ui.rail));
+
+    CHANGES.forEach((c, i) => {
+      ui.rail.append(h('div', { class: 'card', 'data-id': c.id, style: '--c:' + c.color },
+        mkImg(c.base, 'card', c.name), h('span', { class: 'nm' }, c.name)));
+    });
+
+    app.replaceChildren(h('div', { class: 'ws', style: colorVar },
+      h('header', { class: 'bar' },
+        h('div', { class: 'who' }, h('span', { class: 'gbadge' }, String(n)),
+          h('div', {}, h('b', {}, '第 ' + n + ' 組'), h('small', {}, clsName(S.cls)))),
+        h('nav', { class: 'seg' }, ui.segMine, ui.segWall),
+        h('div', { class: 'rt' }, ui.save, h('button', { class: 'btn ghost', onclick: switchGroup }, '換組'))),
+      ui.mine, ui.wall));
+
+    ui.txt.addEventListener('input', () => {
+      S.text = ui.txt.value; updateCnt(); queueSave(false);
+    });
+    ui.rail.addEventListener('pointerdown', onCardDown);
+    ui.rail.addEventListener('contextmenu', e => e.preventDefault());
+    updateTray(); renderDrop(); buildWall();
+  }
+
+  function setView(v) {
+    S.view = v;
+    ui.mine.hidden = v !== 'mine'; ui.wall.hidden = v !== 'wall';
+    ui.segMine.classList.toggle('on', v === 'mine'); ui.segWall.classList.toggle('on', v === 'wall');
+    if (v === 'wall') updateWall();
+    window.scrollTo(0, 0);
+  }
+
+  async function switchGroup() {
+    if (!confirm('要換到別的組別嗎？（目前這組的內容已自動儲存）')) return;
+    await flush();
+    localStorage.removeItem(SEL);
+    S.gid = null; ui = {};
+    screenGroups();
+  }
+
+  function updateCnt() {
+    ui.cnt.textContent = String(S.text.length);
+    ui.cntBox.classList.toggle('max', S.text.length >= MAX_TEXT);
+  }
+
+  function renderDrop() {
+    const items = S.cards.filter(id => CH[id]);
+    if (!items.length) {
+      ui.drop.replaceChildren(h('div', { class: 'empty' }, '把圖卡拖曳到這裡', h('br'), '可以放 1～6 張'));
+    } else {
+      ui.drop.replaceChildren(...items.map(id => {
+        const c = CH[id];
+        return h('div', { class: 'chip', style: '--c:' + c.color },
+          mkImg(c.base, 'card', c.name), h('span', {}, c.name),
+          h('button', { class: 'x', 'aria-label': '移除 ' + c.name, onclick: () => removeCard(id) }, '×'));
+      }));
+    }
+    ui.note.textContent = items.length ? '已放入 ' + items.length + ' 張（點右上角 × 可以移除）' : '請至少放入 1 張圖卡';
+    ui.note.classList.toggle('warn', !items.length);
+  }
+  function updateTray() {
+    ui.rail.querySelectorAll('.card').forEach(el => el.classList.toggle('used', S.cards.includes(el.dataset.id)));
+  }
+  function addCard(id) {
+    if (!S.ready || !CH[id] || S.cards.includes(id)) return;
+    S.cards.push(id); renderDrop(); updateTray();
+    const last = ui.drop.lastElementChild; if (last) last.classList.add('pop');
+    queueSave(true);
+  }
+  function removeCard(id) {
+    if (!S.ready) return;
+    S.cards = S.cards.filter(x => x !== id); renderDrop(); updateTray(); queueSave(true);
+  }
+
+  /* ---------------- 長按 0.3 秒後拖曳（適用觸控與滑鼠） ---------------- */
+  const drag = { timer: 0, active: false, id: null, card: null, ghost: null, sx: 0, sy: 0, x: 0, y: 0, w: 0, h: 0 };
+
+  function onCardDown(e) {
+    const card = e.target.closest('.card');
+    if (!card || !S.ready) return;
+    if (card.classList.contains('used')) { toast('這張已經放進去了'); return; }
+    drag.card = card; drag.id = card.dataset.id;
+    drag.sx = drag.x = e.clientX; drag.sy = drag.y = e.clientY;
+    card.classList.add('pressing');
+    clearTimeout(drag.timer);
+    drag.timer = setTimeout(() => startDrag(card), 300);
+  }
+  function startDrag(card) {
+    if (drag.card !== card) return;
+    drag.active = true;
+    const r = card.getBoundingClientRect();
+    drag.w = r.width; drag.h = r.height;
+    const g = card.cloneNode(true);
+    g.classList.remove('pressing', 'used'); g.classList.add('dragghost'); g.style.width = r.width + 'px';
+    document.body.append(g); drag.ghost = g;
+    card.classList.remove('pressing'); card.classList.add('lifted');
+    document.body.classList.add('dragging');
+    moveGhost(drag.x, drag.y);
+    if (navigator.vibrate) navigator.vibrate(15);
+  }
+  function moveGhost(x, y) {
+    drag.ghost.style.transform = 'translate(' + (x - drag.w / 2) + 'px,' + (y - drag.h / 2) + 'px) scale(1.06) rotate(-2deg)';
+  }
+  function overDrop(x, y) {
+    if (!ui.drop) return false;
+    const r = ui.drop.getBoundingClientRect();
+    return x >= r.left && x <= r.right && y >= r.top && y <= r.bottom;
+  }
+  function endDrag() {
+    clearTimeout(drag.timer);
+    if (drag.card) drag.card.classList.remove('pressing', 'lifted');
+    if (drag.ghost) drag.ghost.remove();
+    if (ui.drop) ui.drop.classList.remove('over');
+    document.body.classList.remove('dragging');
+    drag.active = false; drag.card = null; drag.ghost = null; drag.id = null;
+  }
+  window.addEventListener('pointermove', e => {
+    if (!drag.card) return;
+    drag.x = e.clientX; drag.y = e.clientY;
+    if (drag.active) {
+      moveGhost(e.clientX, e.clientY);
+      ui.drop.classList.toggle('over', overDrop(e.clientX, e.clientY));
+    } else if (Math.hypot(e.clientX - drag.sx, e.clientY - drag.sy) > 10) {
+      endDrag();               // 還沒到 0.3 秒就移動 → 視為在滑動圖卡區，不拖曳
+    }
+  });
+  window.addEventListener('pointerup', e => {
+    if (drag.active) {
+      const ok = overDrop(e.clientX, e.clientY), id = drag.id;
+      endDrag(); if (ok) addCard(id);
+    } else if (drag.card) {
+      endDrag(); toast('請長按圖卡 0.3 秒，再拖曳到上方的框內');
+    }
+  });
+  window.addEventListener('pointercancel', () => { if (drag.card) endDrag(); });
+  // 拖曳中不讓畫面跟著捲動（iPad 必須這樣處理）
+  window.addEventListener('touchmove', e => { if (drag.active) e.preventDefault(); }, { passive: false });
+
+  /* ---------------- 自動儲存 ---------------- */
+  let saveTimer = 0;
+  function setStatus(s) {
+    if (!ui.save) return;
+    const map = { loading: '連線中…', saving: '儲存中…', saved: '已自動儲存 ✓', error: '儲存失敗，會自動重試', offline: '目前離線，連線後自動儲存' };
+    ui.save.textContent = map[s] || '';
+    ui.save.classList.toggle('err', s === 'error' || s === 'offline');
+  }
+  function queueSave(now) {
+    S.dirty = true; setStatus('saving');
+    clearTimeout(saveTimer);
+    saveTimer = setTimeout(doSave, now ? 0 : 700);
+  }
+  async function doSave() {
+    if (!S.gid || !S.ready) return;
+    const snap = { cards: S.cards.slice(), text: S.text };
+    try {
+      await saveGroup(S.cls, S.gid, snap);
+      if (JSON.stringify(snap) === JSON.stringify({ cards: S.cards, text: S.text })) { S.dirty = false; setStatus('saved'); }
+    } catch (err) {
+      console.error(err); setStatus('error');
+      clearTimeout(saveTimer); saveTimer = setTimeout(doSave, 3000);
+    }
+  }
+  async function flush() { clearTimeout(saveTimer); if (S.dirty) await doSave(); }
+  window.addEventListener('pagehide', () => { if (S.dirty) doSave(); });
+  document.addEventListener('visibilitychange', () => { if (document.hidden && S.dirty) doSave(); });
+  window.addEventListener('offline', () => { if (S.dirty) setStatus('offline'); });
+  window.addEventListener('online', () => { if (S.dirty) doSave(); });
+
+  /* ---------------- 即時同步 ---------------- */
+  function onSnap(map) {
+    S.got = true; S.all = map;
+    document.getElementById('err').hidden = true;
+    if (screen === 'groups') updateTiles();
+    else if (screen === 'ws') { applyMine(); if (S.view === 'wall') updateWall(); }
+  }
+  function onErr(e) {
+    console.error(e);
+    const b = document.getElementById('err');
+    b.textContent = '連線有問題（' + (e.code || e.message || '未知錯誤') + '）。請確認網路，或請老師檢查 Firebase 設定。';
+    b.hidden = false;
+  }
+  function applyMine() {
+    if (!ui.txt) return;
+    const m = S.all[S.gid];
+    if (!S.ready) {                       // 第一次載入：先把雲端資料放進來，才開放編輯
+      S.ready = true;
+      if (m) { S.cards = m.cards.slice(); S.text = m.text; }
+      ui.txt.value = S.text; ui.txt.disabled = false;
+      renderDrop(); updateTray(); updateCnt(); setStatus('saved');
+      return;
+    }
+    if (S.dirty || !m) return;
+    if (JSON.stringify(m.cards) !== JSON.stringify(S.cards)) { S.cards = m.cards.slice(); renderDrop(); updateTray(); }
+    if (m.text !== S.text && document.activeElement !== ui.txt) { S.text = m.text; ui.txt.value = m.text; updateCnt(); }
+  }
+
+  /* ---------------- 看其他組（只能看，不能改） ---------------- */
+  function buildWall() {
+    wallRefs = {};
+    ui.wall.replaceChildren();
+    GROUP_IDS.filter(g => g !== S.gid).forEach(gid => {
+      const n = Number(gid.slice(1));
+      const pill = h('span', { class: 'pill idle' }, STATUS.idle);
+      const picks = h('div', { class: 'picks' });
+      const said = h('div', { class: 'said none' }, '還沒有寫');
+      wallRefs[gid] = { pill, picks, said };
+      ui.wall.append(h('article', { class: 'wcard', style: '--c:var(--c' + n + ')' },
+        h('header', {}, h('span', { class: 'gbadge' }, String(n)), h('b', {}, '第 ' + n + ' 組'), pill),
+        h('button', { class: 'thumb', onclick: () => openLightbox(sceneBase(n), '第 ' + n + ' 組的情境') }, mkImg(sceneBase(n), 'scene', '第 ' + n + ' 組的情境')),
+        h('div', { class: 'lab' }, '他們選的心理變化'), picks,
+        h('div', { class: 'lab' }, '他們的解決方案'), said));
+    });
+    updateWall();
+  }
+  function updateWall() {
+    Object.keys(wallRefs).forEach(gid => {
+      const r = wallRefs[gid], d = S.all[gid];
+      const st = statusOf(d);
+      r.pill.className = 'pill ' + st; r.pill.textContent = STATUS[st];
+      const cards = ((d && d.cards) || []).filter(id => CH[id]);
+      const key = cards.join(',');
+      if (r.picks.dataset.k !== key) {
+        r.picks.dataset.k = key;
+        r.picks.replaceChildren(...(cards.length ? cards.map(id =>
+          h('figure', { class: 'mini', style: '--c:' + CH[id].color }, mkImg(CH[id].base, 'card', CH[id].name), h('figcaption', {}, CH[id].name)))
+          : [h('span', { class: 'none' }, '還沒有選')]));
+      }
+      const t = d && d.text && d.text.trim() ? d.text : '還沒有寫';
+      r.said.textContent = t; r.said.classList.toggle('none', t === '還沒有寫');
+    });
+  }
+
+  /* ---------------- 啟動：若 3 小時內剛用過，重新整理後直接回到原組 ---------------- */
+  (function start() {
+    try {
+      const last = JSON.parse(localStorage.getItem(SEL) || 'null');
+      if (last && Date.now() - last.t < 3 * 3600 * 1000 && CLASSES.some(c => c.id === last.cls) && GROUP_IDS.includes(last.gid)) {
+        S.cls = last.cls; S.unsub = watchClass(last.cls, onSnap, onErr); enter(last.gid); return;
+      }
+    } catch (e) {}
+    screenClass();
+  })();
+})();
+</script>
+</body>
+</html>

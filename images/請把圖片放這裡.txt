@@ -1,0 +1,3 @@
+請把 12 張圖片放在這個資料夾：
+scene1.jpg ~ scene6.jpg
+card1-anxiety.png, card2-independence.png, card3-mood.png, card4-idol.png, card5-friends.png, card6-audience.png
