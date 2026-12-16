@@ -15,11 +15,13 @@
 <div id="app"></div>
 
 <script src="firebase-config.js"></script>
+<script src="scenes.js"></script>
 <script src="core.js"></script>
 <script>
 (() => {
   const { CLASSES, GROUP_IDS, CHANGES, MAX_TEXT, isDemo, STATUS, h, toast, statusOf,
-          sceneBase, mkImg, openLightbox, watchClass, saveGroup } = Core;
+          sceneBase, mkImg, openLightbox, sceneText, shuffle, watchClass, saveGroup } = Core;
+  const THUMB_CARD = 320, THUMB_SCENE = 1100, THUMB_WALL = 760;   // 縮圖寬度（像素）
 
   const app = document.getElementById('app');
   const CH = Object.fromEntries(CHANGES.map((c, i) => [c.id, Object.assign({ n: i + 1 }, c)]));
@@ -33,7 +35,7 @@
 
   /* ---------------- 第 1 步：選班級 ---------------- */
   function screenClass() {
-    screen = 'class';
+    screen = 'class'; document.body.classList.remove('fit');
     app.replaceChildren(h('div', { class: 'screen' },
       h('p', { class: 'eyebrow' }, '健康教育'),
       h('h1', { class: 'title' }, '青春期的心理變化'),
@@ -52,7 +54,7 @@
 
   /* ---------------- 第 2 步：選組別 ---------------- */
   function screenGroups() {
-    screen = 'groups'; tiles = {};
+    screen = 'groups'; tiles = {}; document.body.classList.remove('fit');
     const grid = h('div', { class: 'gtiles' }, GROUP_IDS.map((gid, i) => {
       const n = i + 1;
       const pill = h('span', { class: 'pill idle' }, STATUS.idle);
@@ -85,17 +87,17 @@
   }
 
   function buildWS() {
-    screen = 'ws';
+    screen = 'ws'; document.body.classList.add('fit');
     const n = Number(S.gid.slice(1));
     const colorVar = '--c:var(--c' + n + ')';
 
     ui = {};
     ui.save = h('span', { class: 'save' }, '連線中…');
     ui.drop = h('div', { class: 'drop' });
-    ui.note = h('p', { class: 'note' });
+    ui.note = h('span', { class: 'note' });
     ui.txt = h('textarea', { maxlength: String(MAX_TEXT), disabled: true, placeholder: '寫下你們組的解決方法：遇到這種情況，可以怎麼做、怎麼說、找誰幫忙？' });
     ui.cnt = h('span', {}, '0');
-    ui.cntBox = h('div', { class: 'count' }, ui.cnt, ' / ' + MAX_TEXT + ' 字');
+    ui.cntBox = h('span', { class: 'count' }, ui.cnt, ' / ' + MAX_TEXT + ' 字');
     ui.rail = h('div', { class: 'rail' });
     ui.mine = h('section', { class: 'mine' });
     ui.wall = h('section', { class: 'wall', hidden: true });
@@ -103,20 +105,23 @@
     ui.segWall = h('button', { onclick: () => setView('wall') }, '看其他組');
 
     const sceneBtn = h('button', { class: 'sceneimg', onclick: () => openLightbox(sceneBase(n), '第 ' + n + ' 組的情境') },
-      mkImg(sceneBase(n), 'scene', '第 ' + n + ' 組的情境漫畫'), h('span', { class: 'zoomtag' }, '點一下放大'));
+      mkImg(sceneBase(n), 'scene', '第 ' + n + ' 組的情境漫畫', THUMB_SCENE), h('span', { class: 'zoomtag' }, '點一下放大'));
+    const txt = sceneText(n);
+    const stext = txt ? h('div', { class: 'stext' }, h('div', { class: 'stext-h' }, '情境描述'), h('div', { class: 'stext-b' }, txt)) : null;
 
     ui.mine.append(
-      h('div', { class: 'scene' }, h('div', { class: 'scenecap' }, '情境 ' + n, h('em', {}, '（看漫畫，想一想）')), sceneBtn),
+      h('div', { class: 'scene' }, h('div', { class: 'scenecap' }, '情境 ' + n, h('em', {}, '（看漫畫、讀文字，想一想）')), sceneBtn, stext),
       h('div', { class: 'work' },
-        h('div', { class: 'blk' }, h('h2', {}, h('i', {}, '1'), '這個情境出現了哪些青春期心理變化？'), ui.drop, ui.note),
-        h('div', { class: 'blk' }, h('h2', {}, h('i', {}, '2'), '我們的解決方案'), ui.txt, ui.cntBox)),
+        h('div', { class: 'blk' }, h('h2', {}, h('i', {}, '1'), h('span', { class: 'ht' }, '這個情境出現了哪些青春期心理變化？'), ui.note), ui.drop),
+        h('div', { class: 'blk grow' }, h('h2', {}, h('i', {}, '2'), h('span', { class: 'ht' }, '我們的解決方案'), ui.cntBox), ui.txt)),
       h('div', { class: 'tray' },
-        h('p', { class: 'tray-h' }, '圖卡區：左右滑動可以瀏覽。長按圖卡約 0.3 秒，再拖曳到上方的框內。'),
+        h('p', { class: 'tray-h' }, '圖卡區：左右滑動瀏覽，長按約 0.3 秒後拖到上方的框內'),
         ui.rail));
 
-    CHANGES.forEach((c, i) => {
+    // 圖卡每次進入都重新隨機排序
+    shuffle(CHANGES).forEach(c => {
       ui.rail.append(h('div', { class: 'card', 'data-id': c.id, style: '--c:' + c.color },
-        mkImg(c.base, 'card', c.name), h('span', { class: 'nm' }, c.name)));
+        mkImg(c.base, 'card', c.name, THUMB_CARD), h('span', { class: 'nm' }, c.name)));
     });
 
     app.replaceChildren(h('div', { class: 'ws', style: colorVar },
@@ -132,6 +137,8 @@
     });
     ui.rail.addEventListener('pointerdown', onCardDown);
     ui.rail.addEventListener('contextmenu', e => e.preventDefault());
+    // 拖曳進行中才擋掉捲動；只掛在圖卡區上，不影響其他地方的捲動效能
+    ui.rail.addEventListener('touchmove', e => { if (drag.active) e.preventDefault(); }, { passive: false });
     updateTray(); renderDrop(); buildWall();
   }
 
@@ -164,11 +171,11 @@
       ui.drop.replaceChildren(...items.map(id => {
         const c = CH[id];
         return h('div', { class: 'chip', style: '--c:' + c.color },
-          mkImg(c.base, 'card', c.name), h('span', {}, c.name),
+          mkImg(c.base, 'card', c.name, THUMB_CARD), h('span', {}, c.name),
           h('button', { class: 'x', 'aria-label': '移除 ' + c.name, onclick: () => removeCard(id) }, '×'));
       }));
     }
-    ui.note.textContent = items.length ? '已放入 ' + items.length + ' 張（點右上角 × 可以移除）' : '請至少放入 1 張圖卡';
+    ui.note.textContent = items.length ? '已放入 ' + items.length + ' 張（點 × 可移除）' : '請至少放入 1 張';
     ui.note.classList.toggle('warn', !items.length);
   }
   function updateTray() {
@@ -246,8 +253,6 @@
     }
   });
   window.addEventListener('pointercancel', () => { if (drag.card) endDrag(); });
-  // 拖曳中不讓畫面跟著捲動（iPad 必須這樣處理）
-  window.addEventListener('touchmove', e => { if (drag.active) e.preventDefault(); }, { passive: false });
 
   /* ---------------- 自動儲存 ---------------- */
   let saveTimer = 0;
@@ -319,7 +324,8 @@
       wallRefs[gid] = { pill, picks, said };
       ui.wall.append(h('article', { class: 'wcard', style: '--c:var(--c' + n + ')' },
         h('header', {}, h('span', { class: 'gbadge' }, String(n)), h('b', {}, '第 ' + n + ' 組'), pill),
-        h('button', { class: 'thumb', onclick: () => openLightbox(sceneBase(n), '第 ' + n + ' 組的情境') }, mkImg(sceneBase(n), 'scene', '第 ' + n + ' 組的情境')),
+        h('button', { class: 'thumb', onclick: () => openLightbox(sceneBase(n), '第 ' + n + ' 組的情境') }, mkImg(sceneBase(n), 'scene', '第 ' + n + ' 組的情境', THUMB_WALL)),
+        sceneText(n) ? h('details', { class: 'sdet' }, h('summary', {}, '看情境文字'), h('div', { class: 'stext-b' }, sceneText(n))) : null,
         h('div', { class: 'lab' }, '他們選的心理變化'), picks,
         h('div', { class: 'lab' }, '他們的解決方案'), said));
     });
@@ -335,7 +341,7 @@
       if (r.picks.dataset.k !== key) {
         r.picks.dataset.k = key;
         r.picks.replaceChildren(...(cards.length ? cards.map(id =>
-          h('figure', { class: 'mini', style: '--c:' + CH[id].color }, mkImg(CH[id].base, 'card', CH[id].name), h('figcaption', {}, CH[id].name)))
+          h('figure', { class: 'mini', style: '--c:' + CH[id].color }, mkImg(CH[id].base, 'card', CH[id].name, THUMB_CARD), h('figcaption', {}, CH[id].name)))
           : [h('span', { class: 'none' }, '還沒有選')]));
       }
       const t = d && d.text && d.text.trim() ? d.text : '還沒有寫';

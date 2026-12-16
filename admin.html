@@ -15,11 +15,12 @@
 <div id="app" class="adm"></div>
 
 <script src="firebase-config.js"></script>
+<script src="scenes.js"></script>
 <script src="core.js"></script>
 <script>
 (() => {
   const { CLASSES, GROUP_IDS, CHANGES, isDemo, STATUS, h, toast, statusOf, fmtTime, sceneBase,
-          mkImg, openLightbox, watchClass, readClass, deleteGroups, teacherLogin } = Core;
+          mkImg, openLightbox, sceneText, watchClass, readClass, deleteGroups, teacherLogin } = Core;
   const app = document.getElementById('app');
   const CH = Object.fromEntries(CHANGES.map(c => [c.id, c]));
   const A = { cls: CLASSES[0].id, all: {}, unsub: null };
@@ -85,7 +86,8 @@
       refs[gid] = { pill, tm, tags, said };
       return h('article', { class: 'wcard', style: '--c:var(--c' + n + ')' },
         h('header', {}, h('span', { class: 'gbadge' }, String(n)), h('b', {}, '第 ' + n + ' 組'), tm, pill),
-        h('button', { class: 'thumb', onclick: () => openLightbox(sceneBase(n), '第 ' + n + ' 組的情境') }, mkImg(sceneBase(n), 'scene', '情境 ' + n)),
+        h('button', { class: 'thumb', onclick: () => openLightbox(sceneBase(n), '第 ' + n + ' 組的情境') }, mkImg(sceneBase(n), 'scene', '情境 ' + n, 760)),
+        sceneText(n) ? h('details', { class: 'sdet' }, h('summary', {}, '看情境文字'), h('div', { class: 'stext-b' }, sceneText(n))) : null,
         h('div', { class: 'lab' }, '選擇的心理變化'), tags,
         h('div', { class: 'lab' }, '解決方案'), said,
         h('div', { class: 'row-act' }, h('button', { class: 'btn ghost small', onclick: () => resetOne(gid) }, '清空這組')));
