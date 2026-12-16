@@ -213,8 +213,10 @@ img:not([src]) { visibility: hidden; }
   font-weight: 800; background: rgba(251,249,244,.55); border-radius: 14px;
 }
 .dragghost {
-  position: fixed; left: 0; top: 0; z-index: 300; pointer-events: none; opacity: .97;
-  box-shadow: 0 22px 40px -10px rgba(0,0,0,.5);
+  position: fixed; left: 0; top: 0; z-index: 300; pointer-events: none;
+  box-shadow: 0 10px 22px -8px rgba(0,0,0,.5);
+  transition: none !important;   /* 不可以有動畫，否則圖卡會慢半拍追不上手指 */
+  will-change: transform; margin: 0;
 }
 body.dragging { overflow: hidden; }
 

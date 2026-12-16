@@ -95,7 +95,7 @@
     ui.save = h('span', { class: 'save' }, '連線中…');
     ui.drop = h('div', { class: 'drop' });
     ui.note = h('span', { class: 'note' });
-    ui.txt = h('textarea', { maxlength: String(MAX_TEXT), disabled: true, placeholder: '寫下你們組的解決方法：遇到上列心理變化，可以如何因應?' });
+    ui.txt = h('textarea', { maxlength: String(MAX_TEXT), disabled: true, placeholder: '寫下你們組的解決方法：遇到這種情況，可以怎麼做、怎麼說、找誰幫忙？' });
     ui.cnt = h('span', {}, '0');
     ui.cntBox = h('span', { class: 'count' }, ui.cnt, ' / ' + MAX_TEXT + ' 字');
     ui.rail = h('div', { class: 'rail' });
@@ -215,16 +215,17 @@
     document.body.append(g); drag.ghost = g;
     card.classList.remove('pressing'); card.classList.add('lifted');
     document.body.classList.add('dragging');
+    drag.dropRect = ui.drop.getBoundingClientRect();
+    drag.over = false;
     moveGhost(drag.x, drag.y);
     if (navigator.vibrate) navigator.vibrate(15);
   }
   function moveGhost(x, y) {
-    drag.ghost.style.transform = 'translate(' + (x - drag.w / 2) + 'px,' + (y - drag.h / 2) + 'px) scale(1.06) rotate(-2deg)';
+    drag.ghost.style.transform = 'translate3d(' + (x - drag.w / 2) + 'px,' + (y - drag.h / 2) + 'px,0) scale(1.06)';
   }
   function overDrop(x, y) {
-    if (!ui.drop) return false;
-    const r = ui.drop.getBoundingClientRect();
-    return x >= r.left && x <= r.right && y >= r.top && y <= r.bottom;
+    const r = drag.dropRect;               // 拖曳開始時量一次就好，移動中不重複量（避免卡頓）
+    return !!r && x >= r.left && x <= r.right && y >= r.top && y <= r.bottom;
   }
   function endDrag() {
     clearTimeout(drag.timer);
@@ -232,14 +233,15 @@
     if (drag.ghost) drag.ghost.remove();
     if (ui.drop) ui.drop.classList.remove('over');
     document.body.classList.remove('dragging');
-    drag.active = false; drag.card = null; drag.ghost = null; drag.id = null;
+    drag.active = false; drag.card = null; drag.ghost = null; drag.id = null; drag.dropRect = null;
   }
   window.addEventListener('pointermove', e => {
     if (!drag.card) return;
     drag.x = e.clientX; drag.y = e.clientY;
     if (drag.active) {
       moveGhost(e.clientX, e.clientY);
-      ui.drop.classList.toggle('over', overDrop(e.clientX, e.clientY));
+      const o = overDrop(e.clientX, e.clientY);
+      if (o !== drag.over) { drag.over = o; ui.drop.classList.toggle('over', o); }
     } else if (Math.hypot(e.clientX - drag.sx, e.clientY - drag.sy) > 10) {
       endDrag();               // 還沒到 0.3 秒就移動 → 視為在滑動圖卡區，不拖曳
     }
